@@ -12,7 +12,8 @@
 //!
 //! Front-end-only methods, prefixed `loki.`:
 //!
-//! * `loki.commandState`: `{"disabled": {id: reason}, "on": []}`, from the engine's own enabled checks.
+//! * `loki.commandState`: `{"disabled": {id: reason}, "on": [id, …], "toggles": [id, …]}`, from the engine's own
+//!   enabled checks and the app's toggle table.
 //! * `loki.uiRequests`: what commands asked the front end to do since the last call; reading clears.
 //! * `loki.surface`: `{"kind", "pages", "current"}`: what [`loki_render_page`] draws.
 //!
@@ -59,9 +60,9 @@ unsafe fn str_arg<'a>(p: *const c_char) -> Option<&'a str> {
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
 
-/// `{"disabled": {id: reason}, "on": []}` from `engine.commands`, whose entries carry `enabled`
-/// and `disabled_reason` in every Craft engine. Which toggles are on needs the app's own tables
-/// (the playbook, §5.5); until they exist `on` is empty.
+/// `{"disabled": {id: reason}, "on": [id, …], "toggles": [id, …]}`: what can't run, from `engine.commands`, whose
+/// entries carry `enabled` and `disabled_reason` in every Craft engine; which toggles are on, and which commands are
+/// toggles at all, from the app's own tables (the playbook, §5.5).
 fn command_state(inner: &mut app::Inner) -> Result<Value, String> {
     let list = app::call(inner, "engine.commands", json!({}))?;
     let mut disabled = Map::new();
@@ -72,7 +73,7 @@ fn command_state(inner: &mut app::Inner) -> Result<Value, String> {
             disabled.insert(id.to_string(), json!(why));
         }
     }
-    Ok(json!({"disabled": disabled, "on": []}))
+    Ok(json!({"disabled": disabled, "on": app::on(inner), "toggles": app::TOGGLES}))
 }
 
 /// Create a session. Free with [`loki_session_free`]. Null on failure.
