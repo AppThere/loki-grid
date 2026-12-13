@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.appthere.loki.kit.AllCommandsDialog
 import com.appthere.loki.kit.CommandBar
 import com.appthere.loki.kit.CommandFormDialog
+import com.appthere.loki.kit.formDefaults
 import com.appthere.loki.kit.CommandInfo
 import com.appthere.loki.kit.CraftTheme
 import com.appthere.loki.kit.craftTypography
@@ -146,7 +147,9 @@ fun App(
     var showCommands by remember { mutableStateOf(false) }
     var form by remember { mutableStateOf<CommandInfo?>(null) }
     // What the form starts with when a command's own request opened it (the engine's values for its fields).
-    var formInitial by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var formAsked by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // The form's starting values, by command: what the workbook has now (FORM_DEFAULTS), then what the request asked.
+    var formStart by remember { mutableStateOf<Pair<String, Map<String, String>>?>(null) }
     // Something the engine said, shown until it is dismissed.
     var notice by remember { mutableStateOf<String?>(null) }
     // A workbook with unsaved changes is about to close: its title, and the command (and params) that asked.
@@ -242,7 +245,7 @@ fun App(
                         viaForm != null -> form = viaForm
                         translated != null -> dialog = translated
                         c.hasParams -> {
-                            formInitial = asked.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
+                            formAsked = asked.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
                             form = c
                         }
                         else -> notice = "Loki Grid has no $asks dialog yet."
@@ -259,7 +262,9 @@ fun App(
 
     fun run(id: String) {
         val c = byId[id] ?: return
-        if (c.asksFirst) { form = c; return }   // see CommandInfo.asksFirst: a required value, or a label ending in "…"
+        // A required value or a label ending in "…" (CommandInfo.asksFirst), or a setting whose form starts with the
+        // workbook's values, opens the form.
+        if (c.asksFirst || (FORM_DEFAULTS[id]?.opensForm == true && c.hasParams)) { form = c; return }
         scope.launch { execute(c, JsonObject(emptyMap()), show = true)?.let { status = it } }
     }
 
@@ -286,13 +291,27 @@ fun App(
         if (state != null && viewRestored && bar != AppSettings.value.formulaBar) AppSettings.update { it.copy(formulaBar = bar) }
     }
 
+    // The current values a form starts with: read from the engine (see FORM_DEFAULTS), never by running the command.
+    LaunchedEffect(form) {
+        val c = form
+        if (c == null) {
+            formStart = null
+            return@LaunchedEffect
+        }
+        val source = FORM_DEFAULTS[c.id]
+        val current = if (source == null) emptyMap() else onEngine { formDefaults(source, execute(source.reader)) }.getOrDefault(emptyMap())
+        formStart = c.id to current + formAsked
+    }
+
     if (showCommands) {
         AllCommandsDialog(catalog, PROFILE, null, disabled, on, icon = { CommandIcon(it) }, onRun = ::run, onOptions = { id -> form = byId[id] }, onDismiss = { showCommands = false })
     }
+    // The form opens once the values it starts with have been read (a moment, or none for most commands).
+    val started = formStart
     form?.let { c ->
-        CommandFormDialog(
+        if (started != null && started.first == c.id) CommandFormDialog(
             c, pickFile = pickFile, writesFile = ::writesFile, run = { p -> execute(c, p, show = true) },
-            onDismiss = { form = null; formInitial = emptyMap() }, initial = formInitial,
+            onDismiss = { form = null; formAsked = emptyMap() }, initial = started.second,
         )
     }
     saveFailure?.let { why -> SaveFailureDialog(why, onDismiss = { saveFailure = null }) }
