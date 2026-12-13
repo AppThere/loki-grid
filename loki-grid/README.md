@@ -68,8 +68,12 @@ Not done (the work that is left, in the playbook's order):
   what the command bar opens.
 - **Android**: one APK for arm64-v8a (phones, tablets, ARM Chromebooks) and x86_64 (Intel
   Chromebooks). The release build is signed with the debug key so it installs on one's own devices;
-  distribution needs a real key, and R8 is off until JNA has keep rules. Open copies the chosen file
-  into app storage; saving writes to the app's own Documents folder (no Save As picker yet).
+  distribution needs a real key, and R8 is off until JNA has keep rules. Open, Save As and the
+  exports use the system's picker. The engine works on a copy in app storage, and a save is sent on
+  to the picked file by the kit's rules (`Staging`, `saveToUsersFile`): the workbook counts as
+  unsaved until the file holds it, and a copy that never got there opens as unsaved. Not yet:
+  Back asking about unsaved work, a recovery copy on leaving (GridCraft has no recovery to keep
+  one), and reopening recent files.
 - **iOS** (phase 9): not started.
 
 ## Rules
