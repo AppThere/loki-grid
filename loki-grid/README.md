@@ -72,8 +72,12 @@ Not done (the work that is left, in the playbook's order):
   exports use the system's picker. The engine works on a copy in app storage, and a save is sent on
   to the picked file by the kit's rules (`Staging`, `saveToUsersFile`): the workbook counts as
   unsaved until the file holds it, and a copy that never got there opens as unsaved. Not yet:
-  Back asking about unsaved work, a recovery copy on leaving (GridCraft has no recovery to keep
-  one), and reopening recent files.
+  Back asking about unsaved work, and a recovery copy on leaving (GridCraft has no recovery to keep
+  one).
+- **App shell**: the app opens to the kit's start screen (New workbook, Open, the recent
+  workbooks); the theme, the recent list and whether the formula bar shows are kept in
+  `settings.json` (the desktop's config folder for `loki-grid`, or the app's files on Android).
+  Not yet: an app icon and splash screen, About, and Check for Updates.
 - **iOS** (phase 9): not started.
 
 ## Rules

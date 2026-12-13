@@ -1,5 +1,7 @@
 package com.appthere.loki.grid
 
+import com.appthere.loki.kit.RecentDocument
+
 // What stays with Loki Grid when the save flow is in the kit (see the kit's SaveFlow.kt): how this app reaches the
 // person's files on each platform, and the messages that name the app or its formats.
 
@@ -23,6 +25,15 @@ interface UsersFiles {
 
     /** What [path] is sent to: saves to one destination take turns. */
     fun destination(path: String): String = path
+
+    /** Where the workbook open at [path] really lives when that is not a path (Android: the picked document's URI), for the recent list. */
+    fun source(path: String): String? = null
+
+    /** Can [r] still be opened: its file is there, or the system still lets the app read where it came from? */
+    fun available(r: RecentDocument): Boolean = false
+
+    /** A path the engine can open for [r] (on Android a fresh copy of the document), or null when it can't be had. Blocks. */
+    fun reopen(r: RecentDocument): String? = null
 }
 
 /** No files at all: the UI on the recorded command list, with no engine. */

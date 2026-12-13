@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.appthere.loki.kit.CopyTarget
 import com.appthere.loki.kit.PublishResult
+import com.appthere.loki.kit.RecentDocument
 import com.appthere.loki.kit.Staging
 import com.appthere.loki.kit.fileKeptAsItWas
 import com.appthere.loki.kit.fileMayBeDamaged
@@ -141,6 +142,21 @@ private class AndroidFiles(private val host: ComponentActivity) : UsersFiles {
 
     override fun destination(path: String): String = staging?.sourceOf(path) ?: path
 
+    override fun source(path: String): String? = staging?.sourceOf(path)
+
+    /** A document from a provider is there while the app may still read it (or has an unsent version of it here). */
+    override fun available(r: RecentDocument): Boolean {
+        val uri = r.uri ?: return File(r.path).isFile
+        if (uri in picked || staging?.hasUnsent(uri) == true) return true
+        return host.contentResolver.persistedUriPermissions.any { it.uri.toString() == uri && it.isReadPermission }
+    }
+
+    /** A new copy of the document (an older copy never stands in for it), or a file of the app's own. */
+    override fun reopen(r: RecentDocument): String? {
+        val uri = r.uri ?: return r.path.takeIf { File(it).isFile }
+        return stage(Uri.parse(uri), save = false, suggestedName = "")
+    }
+
     /** Copies a file the engine wrote in app storage over to the file the person picked, and checks that it got there. */
     override fun publish(path: String, document: Boolean): String? {
         val copies = staging ?: return fileKeptAsItWas()
@@ -159,6 +175,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = applicationContext
+        appFilesDir = filesDir
         val files = AndroidFiles(this)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT))
         val native = engine
