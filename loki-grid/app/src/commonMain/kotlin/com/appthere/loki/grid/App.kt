@@ -61,6 +61,8 @@ import com.appthere.loki.kit.ResultDialog
 import com.appthere.loki.kit.RibbonTab
 import com.appthere.loki.kit.SaveFailureDialog
 import com.appthere.loki.kit.SaveOutcome
+import com.appthere.loki.kit.StartScreen
+import com.appthere.loki.kit.nowMillis
 import com.appthere.loki.kit.engineFailed
 import com.appthere.loki.kit.saveToUsersFile
 import com.appthere.loki.kit.savesDocument
@@ -127,7 +129,9 @@ fun App(
     transport: EngineTransport,
     files: UsersFiles = NoFiles,
     surface: @Composable (revision: Int, modifier: Modifier) -> Unit = { _, modifier -> SurfacePlaceholder(modifier) },
-) = CraftTheme(LightColors, DarkColors, craftTypography()) { themeChoice, setTheme, _ ->
+) = CraftTheme(LightColors, DarkColors, craftTypography(), AppSettings.value.theme) { themeChoice, setChoice, _ ->
+    // The theme is kept between launches.
+    val setTheme: (String) -> Unit = { c -> setChoice(c); AppSettings.update { it.copy(theme = c) } }
     val engine = remember(transport) { EngineClient(transport) }
     DisposableEffect(engine) { onDispose { engine.close() } }
     val scope = rememberCoroutineScope()
@@ -157,6 +161,11 @@ fun App(
     var saveFailure by remember { mutableStateOf<String?>(null) }
     // The workbook's title, which a Save As picker offers as the file's name.
     var title by remember { mutableStateOf("Book") }
+    // What shows before a workbook is open: new, open, or one of the recent workbooks.
+    var start by remember { mutableStateOf(true) }
+    var recentsRevision by remember { mutableStateOf(0) }
+    // Whether the formula bar kept from the last run has been put back: until then the engine's default isn't news.
+    var viewRestored by remember { mutableStateOf(false) }
     val pickFile: (Boolean) -> String? = { save -> files.pick(save, suggestedFileName(title)) { why -> saveFailure = why } }
 
     suspend fun <T> onEngine(block: EngineClient.() -> T): Result<T> =
@@ -166,6 +175,7 @@ fun App(
     // order: a picker whose file goes back to the command, a dialog, a message, a web page (the playbook, "Requests
     // from the engine").
     suspend fun execute(c: CommandInfo, params: JsonObject, show: Boolean): String? {
+        var savedDocument = false
         // A command that writes a file goes through to the person's own (the kit's saveToUsersFile): on Android the
         // engine writes the app's copy, which is then sent on, and the workbook counts as unsaved until it got there.
         var note = ""
@@ -175,9 +185,11 @@ fun App(
                 when (outcome) {
                     is SaveOutcome.Refused -> return outcome.why
                     is SaveOutcome.CopyFailed -> saveFailure = if (saves) outcome.why + "\n\nYour workbook is still open, and not saved." else outcome.why
-                    is SaveOutcome.Saved -> when {
-                        saves && !outcome.keepsAll -> note = keptLessThanAll()
-                        saves && !outcome.upToDate -> note = "Saved, but the workbook has changes that are not in the file yet."
+                    is SaveOutcome.Saved -> {
+                        // A CSV or PDF is a copy: the workbook keeps its own file, which is what the recent list names.
+                        savedDocument = saves && outcome.keepsAll
+                        if (saves && !outcome.keepsAll) note = keptLessThanAll()
+                        else if (saves && !outcome.upToDate) note = "Saved, but the workbook has changes that are not in the file yet."
                     }
                     is SaveOutcome.NotSaved -> {}
                 }
@@ -190,6 +202,14 @@ fun App(
         val (answer, requests) = r.getOrElse { return (it as? EngineException)?.message ?: engineFailed(it) }
         revision++
         status = note
+        // The recent list: a workbook opened, or saved as its own file (not an export or a copy).
+        fun pathOf(e: JsonElement?) = ((e as? JsonObject)?.get("path") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        val opened = if (c.id == "file.open") pathOf(params) else if (savedDocument) pathOf(answer) ?: pathOf(params) else null
+        opened?.let { path ->
+            val uri = withContext(Dispatchers.Default) { files.source(path) }
+            AppSettings.update { it.withRecent(path, nowMillis(), uri) }
+            recentsRevision++
+        }
         if (show && PROFILE.showsResult(c, answer)) result = c to answer
         for (q in requests) {
             fun text(k: String) = (q[k] as? JsonPrimitive)?.contentOrNull
@@ -247,14 +267,23 @@ fun App(
         val commands = onEngine { commands() }.getOrElse { status = "engine.commands failed: ${it.message}"; null }
         catalog = parseCommands(commands, PROFILE)
         ribbon = parseRibbon(commands, PROFILE)
+        if (commands == null) return@LaunchedEffect
+        // The formula bar as it was left last time.
+        if (!AppSettings.value.formulaBar) onEngine { execute("view.formulaBar", JsonObject(mapOf("on" to JsonPrimitive(false)))) }
+        viewRestored = true
+        revision++
     }
     LaunchedEffect(revision) {
         onEngine { execute("file.info") }.getOrNull()?.let { info ->
             ((info as? JsonObject)?.get("title") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { title = it }
         }
-        val (d, o) = parseState(onEngine { commandState() }.getOrNull())
+        val state = onEngine { commandState() }.getOrNull()
+        val (d, o) = parseState(state)
         disabled = d
         on = o
+        // Showing or hiding the formula bar is kept for the next launch.
+        val bar = "view.formulaBar" in o
+        if (state != null && viewRestored && bar != AppSettings.value.formulaBar) AppSettings.update { it.copy(formulaBar = bar) }
     }
 
     if (showCommands) {
@@ -303,7 +332,53 @@ fun App(
         d.show({ id, params -> byId[id]?.let { c -> scope.launch { execute(c, params, show = false)?.let { status = it } } } ?: run { status = "no such command: $id" } }, { dialog = null })
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    // Opens the workbook at [path]; a copy whose latest version never reached the person's file opens as unsaved.
+    suspend fun openPath(path: String) {
+        val open = byId["file.open"] ?: run { status = "Open is not available"; return }
+        execute(open, JsonObject(mapOf("path" to JsonPrimitive(path))), show = false)?.let { status = it; return }
+        if (withContext(Dispatchers.Default) { files.isUnsent(path) }) {
+            onEngine { call("loki.holdUnsaved") }
+            revision++
+        }
+    }
+
+    if (start) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        StartScreen(
+            appName = "Loki Grid",
+            recents = remember(recentsRevision) { AppSettings.value.recents }, exists = files::available, now = nowMillis(),
+            // GridCraft keeps no recovery copies yet, so there is no unsaved work to offer back.
+            recoveryCopies = emptyList(), onRestore = {}, onDiscard = {},
+            // A blank workbook is already open under the start screen.
+            onNew = { start = false },
+            onOpen = {
+                scope.launch {
+                    // Cancelling the picker leaves the start screen where it is.
+                    val path = withContext(Dispatchers.Default) { pickFile(false) } ?: return@launch
+                    start = false
+                    openPath(path)
+                }
+            },
+            onOpenRecent = { r ->
+                scope.launch {
+                    val path = withContext(Dispatchers.Default) { files.reopen(r) }
+                    if (path == null) {
+                        // Out of reach for now is not gone: it stays listed.
+                        if (withContext(Dispatchers.Default) { files.available(r) }) {
+                            notice = "That file couldn't be read. It may be out of reach just now. If it has been moved or deleted, use Remove."
+                        } else {
+                            AppSettings.update { it.withoutRecent(r) }
+                            recentsRevision++
+                        }
+                        return@launch
+                    }
+                    start = false
+                    openPath(path)
+                }
+            },
+            onForget = { r -> AppSettings.update { it.withoutRecent(r) }; recentsRevision++ },
+            newLabel = "New workbook",
+        )
+    } else BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         val sizeClass = if (maxWidth < 600.dp) SizeClass.Compact else if (maxWidth < 900.dp) SizeClass.Medium else SizeClass.Expanded
         Column(Modifier.fillMaxSize()) {
             CommandBar(

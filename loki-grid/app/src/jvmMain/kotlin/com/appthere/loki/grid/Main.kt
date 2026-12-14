@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.appthere.loki.kit.RecentDocument
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -26,6 +27,10 @@ object DesktopFiles : UsersFiles {
         dialog.isVisible = true
         return dialog.file?.let { File(dialog.directory, it).path }
     }
+
+    override fun available(r: RecentDocument): Boolean = File(r.path).isFile
+
+    override fun reopen(r: RecentDocument): String? = r.path.takeIf { File(it).isFile }
 }
 
 // The engine through the FFI crate (ffi/, built by scripts/build-desktop.sh). Without the native
