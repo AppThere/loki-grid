@@ -2,9 +2,9 @@ package app.loki.grid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import app.loki.kit.LocalWindowFrame
-import app.loki.kit.OwnFrame
-import app.loki.kit.useOwnFrame
+import com.appthere.loki.kit.LocalWindowFrame
+import com.appthere.loki.kit.OwnFrame
+import com.appthere.loki.kit.useOwnFrame
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
