@@ -65,7 +65,10 @@ Not done (the work that is left, in the playbook's order):
   command, not straight away.
 - **Dialogs**: the translated dialogs have the desktop's layout but guessed parameter names (see
   `REPORT.md`); the kit's generated form (`CommandFormDialog`) is right by construction and is
-  what the command bar opens.
+  what the command bar opens. The forms for the cell's font, size and colours, text angle, the
+  sheet's name, tab colour and zoom, and page orientation and size start with what the workbook has
+  now (`FORM_DEFAULTS`, read through `loki.formValues`). Row Height, Column Width, Margins and
+  Number Format don't yet: their forms send numbers as text, or a code that overrides the choice.
 - **Android**: one APK for arm64-v8a (phones, tablets, ARM Chromebooks) and x86_64 (Intel
   Chromebooks). The release build is signed with the debug key so it installs on one's own devices;
   distribution needs a real key, and R8 is off until JNA has keep rules. Open, Save As and the

@@ -117,3 +117,34 @@ fn a_save_in_a_format_that_keeps_less_is_held_as_not_keeping_all() {
     assert!(dirty(s));
     unsafe { loki_session_free(s) };
 }
+
+/// Each setting reads back in `loki.formValues` as its command takes it, so a form started from them sets the same
+/// again.
+#[test]
+fn form_values_read_back_as_their_commands_take_them() {
+    let s = loki_session_new();
+    let set = [
+        ("home.fontName", r#"{"name":"Georgia"}"#, "fontName", json!("Georgia")),
+        ("home.fontSize", r#"{"size":14}"#, "fontSize", json!(14.0)),
+        ("home.fontColor", r##"{"color":"#C00000"}"##, "fontColor", json!("#C00000")),
+        ("home.fillColor", r##"{"color":"#FFFF00"}"##, "fillColor", json!("#FFFF00")),
+        ("home.numberFormat", r#"{"code":"0.00"}"#, "numberFormat", json!("0.00")),
+        ("home.orientation", r#"{"angle":45}"#, "angle", json!(45)),
+        ("home.columnWidth", r#"{"width":120}"#, "columnWidth", json!(120.0)),
+        ("home.rowHeight", r#"{"height":40}"#, "rowHeight", json!(40.0)),
+        ("sheet.rename", r#"{"name":"Budget"}"#, "sheetName", json!("Budget")),
+        ("sheet.tabColor", r##"{"color":"#00B050"}"##, "tabColor", json!("#00B050")),
+        ("view.zoom", r#"{"percent":150}"#, "zoom", json!(150)),
+        ("pageLayout.orientation", r#"{"orientation":"landscape"}"#, "orientation", json!("landscape")),
+    ];
+    let before = call(s, "engine.execute", Some(r#"{"command":"loki.formValues"}"#))["result"].clone();
+    for (command, params, _, _) in &set {
+        assert_eq!(call(s, "engine.execute", Some(&format!(r#"{{"command":"{command}","params":{params}}}"#)))["ok"], true, "{command}");
+    }
+    let values = call(s, "engine.execute", Some(r#"{"command":"loki.formValues"}"#))["result"].clone();
+    for (command, _, field, expected) in &set {
+        assert_ne!(before[*field], *expected, "{command}: the blank workbook already had it");
+        assert_eq!(values[*field], *expected, "{command} reads back as {field}: {values}");
+    }
+    unsafe { loki_session_free(s) };
+}

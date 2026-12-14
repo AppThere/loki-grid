@@ -7,6 +7,7 @@ use gridcraft_mcp::{Backend, Headless};
 use serde_json::{Value, json};
 
 use crate::Rendered;
+use crate::forms;
 use crate::publish::{self, Held};
 
 pub(crate) struct Inner {
@@ -24,7 +25,8 @@ pub(crate) fn new() -> Inner {
 
 /// Every control-protocol method the headless backend answers (`engine.commands`, and the read-only commands by
 /// id: `sheet.read`, `cell.get`, `document.inspect`, …), `engine.execute`, `loki.view`, and what the kit's saving
-/// asks: `file.info`, `loki.holdUnsaved` and `loki.confirmSaved` (see [`publish`]).
+/// asks: `file.info`, `loki.holdUnsaved` and `loki.confirmSaved` (see [`publish`]); and `loki.formValues`, what a
+/// command's form starts with (see [`forms`]).
 ///
 /// `engine.execute` on the active window runs the command as the desktop front end does, so what it asks of the
 /// window (a picker, a dialog, a message) is kept for [`ui_requests`] instead of being dropped or refused, as the
@@ -41,6 +43,9 @@ pub(crate) fn call(inner: &mut Inner, method: &str, params: Value) -> Result<Val
             let p = if p.is_null() { json!({}) } else { p };
             if id == "file.info" {
                 return Ok(publish::info(&inner.h.session));
+            }
+            if id == "loki.formValues" {
+                return Ok(forms::values(&inner.h.session));
             }
             let result = inner.h.session.execute(&id, p).map_err(|e| e.to_string());
             let asked = inner.h.session.take_ui_requests();

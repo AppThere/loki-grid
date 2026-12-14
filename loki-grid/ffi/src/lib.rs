@@ -30,6 +30,7 @@ use std::ptr;
 use serde_json::{Map, Value, json};
 
 mod app;
+mod forms;
 mod publish;
 
 /// Opaque to C. One per open window.
