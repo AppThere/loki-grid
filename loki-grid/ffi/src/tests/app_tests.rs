@@ -57,3 +57,63 @@ fn hiding_gridlines_changes_what_the_view_reports() {
     assert_eq!(call(s, "loki.view", None)["result"]["gridlines"], false);
     unsafe { loki_session_free(s) };
 }
+
+/// A fresh path for a workbook in the system's temporary folder.
+fn temp_xlsx(name: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("loki-grid-ffi-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("book.xlsx").to_string_lossy().into_owned()
+}
+
+fn dirty(s: *mut LokiSession) -> bool {
+    let r = call(s, "engine.execute", Some(r#"{"command":"file.info","params":{}}"#));
+    r["result"]["dirty"].as_bool().unwrap()
+}
+
+#[test]
+fn a_held_save_counts_as_saved_only_once_confirmed() {
+    let s = loki_session_new();
+    call(s, "engine.execute", Some(r#"{"command":"cell.set","params":{"cell":"A1","input":"7"}}"#));
+    let path = temp_xlsx("held");
+    let params = json!({"command": "file.saveAs", "params": {"path": path}}).to_string();
+    assert_eq!(call(s, "engine.execute", Some(&params))["ok"], true);
+    let info = call(s, "engine.execute", Some(r#"{"command":"file.info","params":{}}"#))["result"].clone();
+    assert_eq!(info["path"], json!(path), "{info}");
+    assert!(!dirty(s), "the engine has it saved");
+    let held = call(s, "loki.holdUnsaved", None)["result"].clone();
+    assert_eq!(held["keepsAll"], true, "{held}");
+    assert!(dirty(s), "unsaved while the copy is on its way");
+    let r = call(s, "loki.confirmSaved", Some(&held.to_string()));
+    assert_eq!(r["result"]["saved"], true, "{r}");
+    assert!(!dirty(s));
+    // The token is used up.
+    assert_eq!(call(s, "loki.confirmSaved", Some(&held.to_string()))["result"]["saved"], false);
+    unsafe { loki_session_free(s) };
+}
+
+#[test]
+fn a_change_made_while_a_save_was_copied_leaves_it_unsaved() {
+    let s = loki_session_new();
+    let path = temp_xlsx("changed");
+    let params = json!({"command": "file.saveAs", "params": {"path": path}}).to_string();
+    assert_eq!(call(s, "engine.execute", Some(&params))["ok"], true);
+    let held = call(s, "loki.holdUnsaved", None)["result"].clone();
+    call(s, "engine.execute", Some(r#"{"command":"cell.set","params":{"cell":"A1","input":"8"}}"#));
+    assert_eq!(call(s, "loki.confirmSaved", Some(&held.to_string()))["result"]["saved"], false);
+    assert!(dirty(s));
+    unsafe { loki_session_free(s) };
+}
+
+#[test]
+fn a_save_in_a_format_that_keeps_less_is_held_as_not_keeping_all() {
+    let s = loki_session_new();
+    call(s, "engine.execute", Some(r#"{"command":"cell.set","params":{"cell":"A1","input":"7"}}"#));
+    let path = temp_xlsx("csv").replace(".xlsx", ".csv");
+    let params = json!({"command": "file.saveAs", "params": {"path": path}}).to_string();
+    assert_eq!(call(s, "engine.execute", Some(&params))["ok"], true);
+    let held = call(s, "loki.holdUnsaved", None)["result"].clone();
+    assert_eq!(held["keepsAll"], false, "{held}");
+    assert_eq!(call(s, "loki.confirmSaved", Some(&held.to_string()))["result"]["saved"], false);
+    assert!(dirty(s));
+    unsafe { loki_session_free(s) };
+}

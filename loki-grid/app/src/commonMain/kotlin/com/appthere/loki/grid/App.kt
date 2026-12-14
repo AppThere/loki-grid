@@ -59,6 +59,11 @@ import com.appthere.loki.kit.PaneList
 import com.appthere.loki.kit.PaneRow
 import com.appthere.loki.kit.ResultDialog
 import com.appthere.loki.kit.RibbonTab
+import com.appthere.loki.kit.SaveFailureDialog
+import com.appthere.loki.kit.SaveOutcome
+import com.appthere.loki.kit.engineFailed
+import com.appthere.loki.kit.saveToUsersFile
+import com.appthere.loki.kit.savesDocument
 import com.appthere.loki.kit.describeResult
 import com.appthere.loki.kit.parseCommands
 import com.appthere.loki.kit.parseRibbon
@@ -113,13 +118,14 @@ private fun parseState(e: JsonElement?): Pair<Map<String, String>, Set<String>> 
 
 /**
  * The app. [transport] is the engine's one JSON call (the platform binding, or [FixtureTransport]
- * to look at the UI with no engine). [surface] draws the document: the page, canvas or timeline the
+ * to look at the UI with no engine). [files] is how this platform reaches the person's files: pickers, and on Android
+ * the copies a save is sent on from. [surface] draws the document: the page, canvas or timeline the
  * engine renders. It gets a number that changes after every command, to re-render on.
  */
 @Composable
 fun App(
     transport: EngineTransport,
-    pickFile: (save: Boolean) -> String? = { null },
+    files: UsersFiles = NoFiles,
     surface: @Composable (revision: Int, modifier: Modifier) -> Unit = { _, modifier -> SurfacePlaceholder(modifier) },
 ) = CraftTheme(LightColors, DarkColors, craftTypography()) { themeChoice, setTheme, _ ->
     val engine = remember(transport) { EngineClient(transport) }
@@ -147,6 +153,11 @@ fun App(
     var openPanel by remember { mutableStateOf<Panel?>(null) }
     var tool by remember { mutableStateOf(TOOLS.firstOrNull()?.id.orEmpty()) }
     val byId = remember(catalog) { catalog.associateBy { it.id } }
+    // A save that didn't reach the person's file: a dialog, which can't be missed.
+    var saveFailure by remember { mutableStateOf<String?>(null) }
+    // The workbook's title, which a Save As picker offers as the file's name.
+    var title by remember { mutableStateOf("Book") }
+    val pickFile: (Boolean) -> String? = { save -> files.pick(save, suggestedFileName(title)) { why -> saveFailure = why } }
 
     suspend fun <T> onEngine(block: EngineClient.() -> T): Result<T> =
         runCatching { lock.withLock { withContext(Dispatchers.Default) { engine.block() } } }
@@ -155,10 +166,30 @@ fun App(
     // order: a picker whose file goes back to the command, a dialog, a message, a web page (the playbook, "Requests
     // from the engine").
     suspend fun execute(c: CommandInfo, params: JsonObject, show: Boolean): String? {
-        val r = onEngine { execute(c.id, params) to runCatching { uiRequests() }.getOrDefault(emptyList()) }
-        val (answer, requests) = r.getOrElse { return (it as? EngineException)?.message ?: it.message ?: "error" }
+        // A command that writes a file goes through to the person's own (the kit's saveToUsersFile): on Android the
+        // engine writes the app's copy, which is then sent on, and the workbook counts as unsaved until it got there.
+        var note = ""
+        val r = if (writesFile(c.id)) {
+            runCatching { saveToUsersFile(engine, lock, c.id, params, files::prepare, files::destination, onHeld = { revision++ }, publish = files::publish) }.map { outcome ->
+                val saves = savesDocument(c.id, params)
+                when (outcome) {
+                    is SaveOutcome.Refused -> return outcome.why
+                    is SaveOutcome.CopyFailed -> saveFailure = if (saves) outcome.why + "\n\nYour workbook is still open, and not saved." else outcome.why
+                    is SaveOutcome.Saved -> when {
+                        saves && !outcome.keepsAll -> note = keptLessThanAll()
+                        saves && !outcome.upToDate -> note = "Saved, but the workbook has changes that are not in the file yet."
+                    }
+                    is SaveOutcome.NotSaved -> {}
+                }
+                val answer = (outcome as? SaveOutcome.Saved)?.result ?: (outcome as? SaveOutcome.NotSaved)?.result
+                answer to outcome.requests
+            }
+        } else {
+            onEngine { execute(c.id, params) to runCatching { uiRequests() }.getOrDefault(emptyList()) }
+        }
+        val (answer, requests) = r.getOrElse { return (it as? EngineException)?.message ?: engineFailed(it) }
         revision++
-        status = ""
+        status = note
         if (show && PROFILE.showsResult(c, answer)) result = c to answer
         for (q in requests) {
             fun text(k: String) = (q[k] as? JsonPrimitive)?.contentOrNull
@@ -172,7 +203,14 @@ fun App(
                     val path = withContext(Dispatchers.Default) { pickFile(saving) } ?: continue
                     val target = if (saving) byId["file.saveAs"] else c
                     val withPath = if (saving) JsonObject(mapOf("path" to JsonPrimitive(path))) else JsonObject(params + ("path" to JsonPrimitive(path)))
-                    if (target == null) status = "Save As is not available" else execute(target, withPath, show = false)?.let { status = it }
+                    if (target == null) {
+                        status = "Save As is not available"
+                    } else {
+                        val failed = execute(target, withPath, show = false)
+                        failed?.let { status = it }
+                        // A copy whose latest version never reached the person's file opens as unsaved.
+                        if (failed == null && !saving && c.id == "file.open" && files.isUnsent(path)) onEngine { call("loki.holdUnsaved") }
+                    }
                 }
                 asks == "saveChanges" -> askSave = Triple(text("title") ?: (asked["title"] as? JsonPrimitive)?.contentOrNull ?: "This workbook", c, params)
                 // File › Options reports the workbook's settings; each has its own command.
@@ -211,6 +249,9 @@ fun App(
         ribbon = parseRibbon(commands, PROFILE)
     }
     LaunchedEffect(revision) {
+        onEngine { execute("file.info") }.getOrNull()?.let { info ->
+            ((info as? JsonObject)?.get("title") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { title = it }
+        }
         val (d, o) = parseState(onEngine { commandState() }.getOrNull())
         disabled = d
         on = o
@@ -221,10 +262,11 @@ fun App(
     }
     form?.let { c ->
         CommandFormDialog(
-            c, pickFile = pickFile, writesFile = { id -> "export" in id.lowercase() || "save" in id.lowercase() }, run = { p -> execute(c, p, show = true) },
+            c, pickFile = pickFile, writesFile = ::writesFile, run = { p -> execute(c, p, show = true) },
             onDismiss = { form = null; formInitial = emptyMap() }, initial = formInitial,
         )
     }
+    saveFailure?.let { why -> SaveFailureDialog(why, onDismiss = { saveFailure = null }) }
     notice?.let { text ->
         AlertDialog(onDismissRequest = { notice = null }, confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }, text = { Text(text) })
     }

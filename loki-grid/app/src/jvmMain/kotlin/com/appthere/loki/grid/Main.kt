@@ -18,11 +18,14 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 
-/** A native file dialog; the path, or null when cancelled. */
-fun pickFile(save: Boolean): String? {
-    val dialog = FileDialog(null as Frame?, if (save) "Save As" else "Open", if (save) FileDialog.SAVE else FileDialog.LOAD)
-    dialog.isVisible = true
-    return dialog.file?.let { File(dialog.directory, it).path }
+/** The desktop's files: a native file dialog gives a real path, so the engine writes the person's file itself. */
+object DesktopFiles : UsersFiles {
+    override fun pick(save: Boolean, suggestedName: String, failed: (String) -> Unit): String? {
+        val dialog = FileDialog(null as Frame?, if (save) "Save As" else "Open", if (save) FileDialog.SAVE else FileDialog.LOAD)
+        if (save) dialog.file = suggestedName
+        dialog.isVisible = true
+        return dialog.file?.let { File(dialog.directory, it).path }
+    }
 }
 
 // The engine through the FFI crate (ffi/, built by scripts/build-desktop.sh). Without the native
@@ -39,10 +42,10 @@ fun main() = application {
             if (native != null) {
                 // Edits the surface makes itself (typing into a cell) re-read it too.
                 var own by remember { mutableIntStateOf(0) }
-                App(native, pickFile = ::pickFile, surface = { revision, modifier -> EngineSurface(native, revision + own, modifier, scale = 1f, onChanged = { own++ }) })
+                App(native, files = DesktopFiles, surface = { revision, modifier -> EngineSurface(native, revision + own, modifier, scale = 1f, onChanged = { own++ }) })
             } else {
                 val commands = object {}.javaClass.getResource("/engine-commands.json")?.readText() ?: "[]"
-                App(FixtureTransport(commands), pickFile = ::pickFile)
+                App(FixtureTransport(commands), files = DesktopFiles)
             }
         }
     }

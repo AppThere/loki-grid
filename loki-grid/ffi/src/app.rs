@@ -7,20 +7,24 @@ use gridcraft_mcp::{Backend, Headless};
 use serde_json::{Value, json};
 
 use crate::Rendered;
+use crate::publish::{self, Held};
 
 pub(crate) struct Inner {
     h: Headless,
     /// What commands asked of the front end since it last read them, each with the command that asked.
     requests: Vec<Value>,
+    /// A save on its way to the user's file (`loki.holdUnsaved`).
+    held: Held,
 }
 
 /// A session with a blank workbook open.
 pub(crate) fn new() -> Inner {
-    Inner { h: Headless::new(), requests: Vec::new() }
+    Inner { h: Headless::new(), requests: Vec::new(), held: Held::default() }
 }
 
 /// Every control-protocol method the headless backend answers (`engine.commands`, and the read-only commands by
-/// id: `sheet.read`, `cell.get`, `document.inspect`, …), `engine.execute`, and `loki.view`.
+/// id: `sheet.read`, `cell.get`, `document.inspect`, …), `engine.execute`, `loki.view`, and what the kit's saving
+/// asks: `file.info`, `loki.holdUnsaved` and `loki.confirmSaved` (see [`publish`]).
 ///
 /// `engine.execute` on the active window runs the command as the desktop front end does, so what it asks of the
 /// window (a picker, a dialog, a message) is kept for [`ui_requests`] instead of being dropped or refused, as the
@@ -35,12 +39,17 @@ pub(crate) fn call(inner: &mut Inner, method: &str, params: Value) -> Result<Val
                 return Err(format!("engine.execute: `params` of `{id}` must be an object"));
             }
             let p = if p.is_null() { json!({}) } else { p };
+            if id == "file.info" {
+                return Ok(publish::info(&inner.h.session));
+            }
             let result = inner.h.session.execute(&id, p).map_err(|e| e.to_string());
             let asked = inner.h.session.take_ui_requests();
             inner.requests.extend(asked.into_iter().map(|q| request_json(&id, q)));
             result
         }
         "loki.view" => Ok(view(inner)),
+        "loki.holdUnsaved" => Ok(publish::hold(&mut inner.held, &mut inner.h.session)),
+        "loki.confirmSaved" => Ok(publish::confirm(&mut inner.held, &mut inner.h.session, &params)),
         _ => inner.h.call(method, params),
     }
 }
