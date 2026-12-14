@@ -13,7 +13,7 @@ kotlin {
     androidTarget()
     sourceSets {
         commonMain.dependencies {
-            implementation("app.loki:kit")
+            implementation("com.appthere.loki:kit")
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
@@ -47,20 +47,29 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "app.loki.grid.MainKt"
+        mainClass = "com.appthere.loki.grid.MainKt"
         // The engine library built by scripts/build-desktop.sh (cargo build --release -p loki-ffi).
         jvmArgs += "-Dloki.lib=${rootDir}/target/release"
     }
 }
 
-// The screenshot harness draws the app on the real engine when the library is built.
-tasks.withType<Test>().configureEach { systemProperty("loki.lib", "${rootDir}/target/release") }
+// Tests that drive the real engine load target/release/libloki_ffi, so it is rebuilt first, as Loki Text does: a
+// library older than the engine fails tests with "unknown command" for commands added since. Cargo does nothing when
+// it is up to date. The screenshot harness draws the app on that engine too.
+val buildEngine by tasks.registering(Exec::class) {
+    workingDir = rootDir
+    commandLine("cargo", "build", "--release", "-p", "loki-ffi")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(buildEngine)
+    systemProperty("loki.lib", "${rootDir}/target/release")
+}
 
 android {
-    namespace = "app.loki.grid"
+    namespace = "com.appthere.loki.grid"
     compileSdk = 35
     defaultConfig {
-        applicationId = "app.loki.grid"
+        applicationId = "com.appthere.loki.grid"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
