@@ -47,7 +47,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "app.loki.grid.MainKt"
+        mainClass = "com.appthere.loki.grid.MainKt"
         // The engine library built by scripts/build-desktop.sh (cargo build --release -p loki-ffi).
         jvmArgs += "-Dloki.lib=${rootDir}/target/release"
     }
@@ -66,10 +66,10 @@ tasks.withType<Test>().configureEach {
 }
 
 android {
-    namespace = "app.loki.grid"
+    namespace = "com.appthere.loki.grid"
     compileSdk = 35
     defaultConfig {
-        applicationId = "app.loki.grid"
+        applicationId = "com.appthere.loki.grid"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
