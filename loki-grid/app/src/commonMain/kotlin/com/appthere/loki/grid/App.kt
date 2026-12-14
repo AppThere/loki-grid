@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +131,8 @@ fun App(
     transport: EngineTransport,
     files: UsersFiles = NoFiles,
     surface: @Composable (revision: Int, modifier: Modifier) -> Unit = { _, modifier -> SurfacePlaceholder(modifier) },
+    /** Set where the platform has a menu bar (macOS): it shows the engine's menus beside the ribbon, with their key equivalents. */
+    menuBridge: com.appthere.loki.kit.MenuBridge? = null,
 ) = CraftTheme(LightColors, DarkColors, craftTypography(), AppSettings.value.theme) { themeChoice, setChoice, _ ->
     // The theme is kept between launches.
     val setTheme: (String) -> Unit = { c -> setChoice(c); AppSettings.update { it.copy(theme = c) } }
@@ -301,6 +304,16 @@ fun App(
         val source = FORM_DEFAULTS[c.id]
         val current = if (source == null) emptyMap() else onEngine { formDefaults(source, execute(source.reader)) }.getOrDefault(emptyMap())
         formStart = c.id to current + formAsked
+    }
+
+    if (menuBridge != null) {
+        SideEffect {
+            menuBridge.catalog = byId
+            menuBridge.ribbon = ribbon
+            menuBridge.disabled = disabled
+            menuBridge.on = on
+            menuBridge.runner = { id -> if (id == com.appthere.loki.kit.MENU_COMMANDS) showCommands = true else run(id) }
+        }
     }
 
     if (showCommands) {
