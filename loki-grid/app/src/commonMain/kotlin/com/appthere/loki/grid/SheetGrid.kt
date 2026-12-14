@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -97,14 +98,24 @@ private fun JsonElement?.text(key: String): String? = ((this as? JsonObject)?.ge
  * Ctrl+C/X/V use the system clipboard, and typing or F2 edits in the bar. The engine owns the
  * selection (`selection.set`, `selection.move`), so the ribbon and keyboard shortcuts agree with it.
  */
+/** What the sheet shows, from the engine's View options: `loki.view`. Everything is shown until it answers. */
+data class SheetView(val gridlines: Boolean = true, val headings: Boolean = true, val formulaBar: Boolean = true)
+
+fun parseSheetView(e: JsonElement?): SheetView {
+    fun flag(k: String) = ((e as? JsonObject)?.get(k) as? JsonPrimitive)?.booleanOrNull ?: true
+    return SheetView(flag("gridlines"), flag("headings"), flag("formulaBar"))
+}
+
 @Composable
 fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val gate = remember { Mutex() }
     val density = LocalDensity.current
     val unit = density.density                  // a size the engine gives in pixels is drawn that many dp
-    val hdrW = with(density) { 48.dp.toPx() }
-    val hdrH = with(density) { 24.dp.toPx() }
+    var view by remember { mutableStateOf(SheetView()) }
+    // View › Headings off: no row numbers or column letters, and the cells start at the edge.
+    val hdrW = if (view.headings) with(density) { 48.dp.toPx() } else 0f
+    val hdrH = if (view.headings) with(density) { 24.dp.toPx() } else 0f
     val grab = with(density) { 6.dp.toPx() }
     val slop = LocalViewConfiguration.current.touchSlop
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
@@ -125,6 +136,8 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
     var window by remember { mutableStateOf(Window(0, 0, emptyList())) }
     var input by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
+    // Typing into a cell goes through the formula bar, so the bar shows while it does even when View hides it.
+    var editing by remember { mutableStateOf(false) }
     val barFocus = remember { FocusRequester() }
     val gridFocus = remember { FocusRequester() }
 
@@ -181,7 +194,7 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
         } else send("selection.next", buildJsonObject { put("forward", forward); put("byRow", byRow) })
         adopt(e); loadInput(); onChanged()
     }
-    fun beginEdit(text: String) { input = text; barFocus.requestFocus() }
+    fun beginEdit(text: String) { input = text; if (editing) barFocus.requestFocus() else editing = true }
     fun commit(thenMove: (Boolean) -> Unit, forward: Boolean = true) = go {
         val ref = CellRect(sel.activeRow, sel.activeCol, sel.activeRow, sel.activeCol).ref()
         val done = send("cell.set", buildJsonObject { put("cell", ref); put("input", input) })
@@ -198,6 +211,10 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
         if (values != null) window = Window(rowFirst, colFirst, parseSheetValues(values))
         if (look != null) layout = parseLayout(look, rowFirst, colFirst)
     }
+    // The bar may only just have appeared: focus it once it is there.
+    LaunchedEffect(editing) { if (editing) barFocus.requestFocus() }
+    // Gridlines, headings and the formula bar, as View sets them.
+    LaunchedEffect(revision) { read("loki.view", JsonObject(emptyMap()))?.let { view = parseSheetView(it) } }
     // The engine's selection, when something else (a ribbon command, a shortcut) moved it.
     LaunchedEffect(revision) {
         val e = read("document.inspect", JsonObject(emptyMap()))
@@ -244,11 +261,11 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
     }
 
     Column(modifier.background(colors.surface)) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (view.formulaBar || editing) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(CellRect(sel.activeRow, sel.activeCol, sel.activeRow, sel.activeCol).ref(), Modifier.width(88.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
             OutlinedTextField(
                 input, { input = it }, singleLine = true,
-                modifier = Modifier.weight(1f).focusRequester(barFocus).onPreviewKeyEvent { e ->
+                modifier = Modifier.weight(1f).focusRequester(barFocus).onFocusChanged { editing = it.isFocused }.onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
                         e.key == Key.Escape -> { go { loadInput() }; gridFocus.requestFocus(); true }
@@ -407,8 +424,10 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
                     val look = layout.look(row, col)
                     hexColor(look?.fill)?.let { drawRect(it, Offset(x, y), Size(cw, ch)) }
                     if (sel.covers(row, col)) drawRect(colors.primary.copy(alpha = 0.12f), Offset(x, y), Size(cw, ch))
-                    drawLine(colors.outlineVariant.copy(alpha = 0.6f), Offset(x, y + ch), Offset(x + cw, y + ch), 1f)
-                    drawLine(colors.outlineVariant.copy(alpha = 0.6f), Offset(x + cw, y), Offset(x + cw, y + ch), 1f)
+                    if (view.gridlines) {
+                        drawLine(colors.outlineVariant.copy(alpha = 0.6f), Offset(x, y + ch), Offset(x + cw, y + ch), 1f)
+                        drawLine(colors.outlineVariant.copy(alpha = 0.6f), Offset(x + cw, y), Offset(x + cw, y + ch), 1f)
+                    }
                     if (SheetLayout.key(row, col) in inMerge) continue
                     val s = window.at(row, col)
                     if (s.isNotEmpty()) text(s, x + 6f, y, cw - 12f, ch, styleFor(look), look?.align ?: if (s.toDoubleOrNull() != null) "right" else "left")
@@ -420,7 +439,7 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
                     val look = layout.look(m.r0, m.c0)
                     drawRect(hexColor(look?.fill) ?: colors.surface, Offset(x0, y0), Size(x1 - x0, y1 - y0))
                     if (sel.covers(m.r0, m.c0)) drawRect(colors.primary.copy(alpha = 0.12f), Offset(x0, y0), Size(x1 - x0, y1 - y0))
-                    drawRect(colors.outlineVariant.copy(alpha = 0.6f), Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(1f))
+                    if (view.gridlines) drawRect(colors.outlineVariant.copy(alpha = 0.6f), Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(1f))
                     val s = window.at(m.r0, m.c0)
                     text(s, x0 + 6f, y0, x1 - x0 - 12f, y1 - y0, styleFor(look), look?.align ?: if (s.toDoubleOrNull() != null) "right" else "center")
                 }
@@ -435,6 +454,7 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
                 drawRect(colors.primary, Offset(ax0, ay0), Size(ax1 - ax0, ay1 - ay0), style = Stroke(3f))
             }
             // Headers last, over the cells; those the selection touches are tinted.
+            if (view.headings) {
             drawRect(colors.surfaceVariant, Offset.Zero, Size(w, hdrH))
             drawRect(colors.surfaceVariant, Offset.Zero, Size(hdrW, h))
             clipRect(left = hdrW, top = 0f, right = w, bottom = hdrH) {
@@ -463,6 +483,7 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
             }
             drawLine(colors.outline, Offset(hdrW, 0f), Offset(hdrW, h), 1f)
             drawLine(colors.outline, Offset(0f, hdrH), Offset(w, hdrH), 1f)
+            }
             // While a header's border is dragged, the line where it will be.
             resizing?.let { rz ->
                 if (rz.isCol) { val x = xOf(rz.index + 1); drawLine(colors.primary, Offset(x, 0f), Offset(x, h), 2f) }

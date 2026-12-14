@@ -59,8 +59,10 @@ Not done (the work that is left, in the playbook's order):
 - **Pointer input on the surface** (phase 5). Every pointer command is in `POINTER_GAPS`
   (`Profile.kt`); the canvas is view-only, and the tool strip selects tools that nothing uses yet.
 - **Command state and requests** (phase 6). `loki.commandState` reports disabled commands from
-  the engine's own checks; `on` (toggles) is empty, and `loki.uiRequests` is always empty because
-  the headless backend handles or drops requests itself.
+  the engine's own checks and the toggles that are on; `loki.uiRequests` hands the window what a
+  ribbon or menu command asked for (a picker, a dialog, a message, a link). What a command the
+  sheet runs itself asks for (typing, the grid's shortcuts) is picked up on the next ribbon or menu
+  command, not straight away.
 - **Dialogs**: the translated dialogs have the desktop's layout but guessed parameter names (see
   `REPORT.md`); the kit's generated form (`CommandFormDialog`) is right by construction and is
   what the command bar opens.
