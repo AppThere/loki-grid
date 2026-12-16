@@ -17,7 +17,7 @@ import kotlin.test.assertNotNull
 /** The forms that start with the workbook's values, on the real engine. */
 class FormDefaultsTest {
     private fun withEngine(block: (EngineClient) -> Unit) {
-        val native = assertNotNull(NativeEngine.open(), "the engine library did not load")
+        val native = assertNotNull(openEngine(), "the engine library did not load")
         try {
             block(EngineClient(native))
         } finally {

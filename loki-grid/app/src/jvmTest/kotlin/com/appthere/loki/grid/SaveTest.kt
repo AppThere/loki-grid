@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 /** The kit's save flow on the real engine: what Android does, with a folder standing in for the person's file. */
 class SaveTest {
     private fun withEngine(block: suspend (EngineClient) -> Unit) = runBlocking {
-        val native = assertNotNull(NativeEngine.open(), "the engine library did not load")
+        val native = assertNotNull(openEngine(), "the engine library did not load")
         try {
             val engine = EngineClient(native)
             engine.execute("cell.set", JsonObject(mapOf("cell" to JsonPrimitive("A1"), "input" to JsonPrimitive("7"))))
