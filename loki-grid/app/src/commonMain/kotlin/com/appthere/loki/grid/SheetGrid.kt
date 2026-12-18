@@ -140,6 +140,8 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
     var editing by remember { mutableStateOf(false) }
     val barFocus = remember { FocusRequester() }
     val gridFocus = remember { FocusRequester() }
+    // The window's hold on the sheet's focus, so the keyboard comes back here when keytips end.
+    val windowFocus = LocalSheetFocus.current
 
     val viewW = (viewSize.width - hdrW).coerceAtLeast(1f)
     val viewH = (viewSize.height - hdrH).coerceAtLeast(1f)
@@ -282,7 +284,7 @@ fun SheetGrid(client: EngineClient, revision: Int, onChanged: () -> Unit, modifi
         Canvas(
             Modifier.fillMaxSize()
                 .onSizeChanged { viewSize = it }
-                .focusRequester(gridFocus).focusable().onPreviewKeyEvent { onKey(it) }
+                .focusRequester(gridFocus).then(windowFocus?.let { Modifier.focusRequester(it) } ?: Modifier).focusable().onPreviewKeyEvent { onKey(it) }
                 .pointerInput(unit, hdrW, hdrH, viewW, viewH) {
                     // The wheel scrolls; Shift turns it sideways.
                     awaitPointerEventScope {

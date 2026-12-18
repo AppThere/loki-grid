@@ -50,8 +50,15 @@ Built against the ArtCraft release GridCraft v0.19.1. Verified on Linux x86_64, 
 
 - `cargo test -p loki-ffi --release`: 6 tests, including that a typed value or formula reads back through `sheet.read` (`a_value_typed_into_a_cell_is_read_back`).
 - `gradle :app:jvmTest`: the coverage test passes against the engine's own list of 385 commands.
-- Off-screen renders at 390, 800 and 1280 dp with the real engine library: the command bar from
+- Off-screen renders at 390, 800 and 1280 dp with the real engine library: the ribbon from
   `engine.commands` and the surface.
+
+The ribbon is Loki Kit's, as in Loki Text and Loki Decks: keytips after Alt or F10 (`TAB_KEYTIPS` in `Ribbon.kt`;
+Formulas keeps M, so the app menu is O), a Quick Access Toolbar, Ctrl+F1 to collapse it, and Customize Ribbon and
+Customize Keyboard in the app menu. The engine has no commands for the person's ribbon and keys, so the kit keeps them
+(`KeptCustomization`) in `settings.json`. The engine's shortcuts run from the window with the person's keys, for any
+key the sheet doesn't use itself (it keeps moving, typing, Delete, F2 and copy and paste); when keytips end, the
+keyboard goes back to the cells.
 
 The surface: `cells`: the front end draws the active sheet's top-left 100 × 26 cells from `sheet.read`; a cell is picked with `edit.goTo` and typed into with `cell.set` (formula bar). `loki_render_page` returns nothing.
 
@@ -66,7 +73,7 @@ Not done (the work that is left, in the playbook's order):
   command, not straight away.
 - **Dialogs**: the translated dialogs have the desktop's layout but guessed parameter names (see
   `REPORT.md`); the kit's generated form (`CommandFormDialog`) is right by construction and is
-  what the command bar opens. The forms for the cell's font, size and colours, text angle, the
+  what the ribbon opens. The forms for the cell's font, size and colours, text angle, the
   sheet's name, tab colour and zoom, and page orientation and size start with what the workbook has
   now (`FORM_DEFAULTS`, read through `loki.formValues`). Row Height, Column Width, Margins and
   Number Format don't yet: their forms send numbers as text, or a code that overrides the choice.
@@ -79,8 +86,8 @@ Not done (the work that is left, in the playbook's order):
   Back asking about unsaved work, and a recovery copy on leaving (GridCraft has no recovery to keep
   one).
 - **App shell**: the app opens to the kit's start screen (New workbook, Open, the recent
-  workbooks); the theme, the recent list and whether the formula bar shows are kept in
-  `settings.json` (the desktop's config folder for `loki-grid`, or the app's files on Android).
+  workbooks); the theme, the recent list, whether the formula bar shows, and the person's
+  ribbon and keys are kept in `settings.json` (the desktop's config folder for `loki-grid`, or the app's files on Android).
   Not yet: an app icon and splash screen, About, and Check for Updates.
 - **iOS** (phase 9): not started.
 
