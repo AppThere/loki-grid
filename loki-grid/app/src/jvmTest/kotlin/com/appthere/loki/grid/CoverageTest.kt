@@ -1,5 +1,6 @@
 package com.appthere.loki.grid
 
+import com.appthere.loki.kit.borrowed
 import com.appthere.loki.kit.buildParams
 import com.appthere.loki.kit.coverageProblems
 import com.appthere.loki.kit.parseCommands
@@ -42,7 +43,7 @@ class CoverageTest {
     fun screenshots() {
         val dir = System.getenv("LOKI_SHOTS")?.takeIf { it.isNotBlank() } ?: return
         val script = System.getenv("LOKI_SHOT_SCRIPT") ?: "size=390x780@2; wait=1500; shot=phone.png; size=800x700@1; wait=1500; shot=tablet.png; size=1280x800@1; wait=1500; shot=desktop.png"
-        val native = NativeEngine.open()
+        val native = openEngine()
         // LOKI_SHOT_RUN='command={json params};;command2={…}' runs engine commands before the first picture.
         System.getenv("LOKI_SHOT_RUN")?.split(";;")?.filter { it.isNotBlank() }?.forEach { step ->
             val (cmd, params) = step.split("=", limit = 2).let { it[0] to (it.getOrNull(1) ?: "{}") }

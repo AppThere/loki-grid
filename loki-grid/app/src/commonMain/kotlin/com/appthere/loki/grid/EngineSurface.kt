@@ -42,6 +42,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.appthere.loki.kit.EngineClient
 import com.appthere.loki.kit.EngineException
+import com.appthere.loki.kit.NativeSession
+import com.appthere.loki.kit.nativeSession
+import com.appthere.loki.kit.oneCallAtATime
+import com.appthere.loki.kit.rgbaToImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,20 +58,16 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
-/** What the surface needs of the engine: its JSON calls, and a page as pixels. */
-interface SurfaceEngine {
-    val transport: com.appthere.loki.kit.EngineTransport
-    fun renderPage(page: Int, scale: Float): PageBitmap?
-}
-
-/** One rendered page: straight-alpha RGBA8, and how many pages there are. */
-class PageBitmap(val width: Int, val height: Int, val pages: Int, val rgba: ByteArray)
+/**
+ * The engine through the FFI crate's library, taking one call at a time (the app's commands and the surface's renders
+ * reach it from different threads); null, with why on the console, when the library can't be loaded.
+ */
+fun openEngine(): NativeSession? = runCatching { nativeSession("loki_ffi").oneCallAtATime() }
+    .onFailure { println("$APP_NAME: the engine library did not load (${it.message}); build it with scripts/build-desktop.sh") }
+    .getOrNull()
 
 /** Most pages drawn at once; the rest are listed by number until paging is built. */
 private const val PAGE_CAP = 30
-
-/** Straight-alpha RGBA8 as an image: Skia on the desktop, a Bitmap on Android. */
-expect fun rgbaToImageBitmap(width: Int, height: Int, rgba: ByteArray): ImageBitmap
 
 /** What `loki.surface` says the engine draws: `kind` (`slides`, `artboards`, `documents`, `cells`), page count, current page. */
 data class SurfaceInfo(val kind: String, val pages: Int, val current: Int)
@@ -88,8 +88,8 @@ fun parseSurface(e: JsonElement?): SurfaceInfo {
  * playbook's phase 5, and the coverage test's pointer gaps.
  */
 @Composable
-fun EngineSurface(native: SurfaceEngine, revision: Int, modifier: Modifier, scale: Float = 1.5f, onChanged: () -> Unit = {}) {
-    val client = remember(native) { EngineClient(native.transport) }
+fun EngineSurface(native: NativeSession, revision: Int, modifier: Modifier, scale: Float = 1.5f, onChanged: () -> Unit = {}) {
+    val client = remember(native) { EngineClient(native) }
     var info by remember { mutableStateOf(SurfaceInfo("", 0, 0)) }
     var pages by remember { mutableStateOf<List<ImageBitmap>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
